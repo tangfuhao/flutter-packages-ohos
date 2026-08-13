@@ -26,6 +26,10 @@ export class WebViewFlutterApiImpl {
     }
   }
 
+  getIdentifier(instance: WebViewPlatformView): number {
+    return this.instanceManager.getIdentifier(instance);
+  }
+
   setApi(api: WebViewFlutterApi): void {
     this.api = api;
   }

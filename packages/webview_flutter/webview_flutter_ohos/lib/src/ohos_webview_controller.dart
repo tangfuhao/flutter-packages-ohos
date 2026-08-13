@@ -14,6 +14,7 @@ import 'package:webview_flutter_platform_interface/webview_flutter_platform_inte
 import 'ohos_webview.dart' as ohos_webview;
 import 'ohos_webview_constants.dart';
 import 'ohos_webview_api_impls.dart';
+import 'ohos_webview_extensions.dart';
 import 'ohos_ssl_auth_error.dart';
 import 'instance_manager.dart';
 import 'platform_views_service_proxy.dart';
@@ -410,6 +411,71 @@ class OhosWebViewController extends PlatformWebViewController {
   int get webViewIdentifier =>
       // ignore: invalid_use_of_visible_for_testing_member
       ohos_webview.WebView.api.instanceManager.getIdentifier(_webView)!;
+
+  /// Configures scripts that ArkWeb evaluates before page JavaScript.
+  ///
+  /// This must be called before the WebView widget is attached and before the
+  /// first navigation. ArkWeb's document-start attribute is immutable after
+  /// component construction, so late calls fail instead of silently falling
+  /// back to page-finished injection.
+  Future<void> setDocumentStartJavaScripts(
+    List<OhosDocumentStartScript> scripts,
+  ) {
+    return OhosWebViewExtensions.setDocumentStartJavaScripts(
+      instanceId: webViewIdentifier,
+      scripts: scripts,
+    );
+  }
+
+  /// Captures the visible ArkWeb viewport and returns PNG bytes.
+  ///
+  /// The optional crop rectangle uses Flutter logical pixels relative to the
+  /// WebView viewport. [OhosWebViewSnapshotConfig.targetWidth] uses physical
+  /// image pixels and preserves the crop's aspect ratio.
+  Future<Uint8List?> takeSnapshot([
+    OhosWebViewSnapshotConfig config = const OhosWebViewSnapshotConfig(),
+  ]) {
+    final Rect? rect = config.rect;
+    if (config.targetWidth != null && config.targetWidth! <= 0) {
+      throw ArgumentError.value(
+        config.targetWidth,
+        'config.targetWidth',
+        'must be greater than zero',
+      );
+    }
+    if (rect != null &&
+        (rect.left < 0 ||
+            rect.top < 0 ||
+            rect.width <= 0 ||
+            rect.height <= 0)) {
+      throw ArgumentError.value(
+        rect,
+        'config.rect',
+        'must have non-negative origin and positive size',
+      );
+    }
+    return OhosWebViewExtensions.takeSnapshot(
+      instanceId: webViewIdentifier,
+      config: config,
+    );
+  }
+
+  /// Handles JavaScript requests for a new browsing context.
+  ///
+  /// Returning [NavigationDecision.navigate] loads the target URL in this
+  /// WebView. Returning [NavigationDecision.prevent] rejects native popup
+  /// creation; callers can open the URL externally before returning prevent.
+  /// Requests default to prevent when no callback is registered or the Dart
+  /// callback fails.
+  void setOnCreateWindow(
+    FutureOr<NavigationDecision> Function(OhosCreateWindowRequest request)?
+        callback,
+  ) {
+    OhosWebViewExtensions.setOnCreateWindow(
+      instanceId: webViewIdentifier,
+      callback: callback,
+    );
+  }
 
   @override
   Future<void> loadFile(
