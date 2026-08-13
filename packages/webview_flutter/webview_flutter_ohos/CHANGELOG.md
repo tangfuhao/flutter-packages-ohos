@@ -1,3 +1,15 @@
+## 4.7.1-ohos.2
+
+* Cancels ArkWeb navigation on SSL certificate errors.
+* Enables new-window interception before the Web component is constructed.
+* Blocks mixed HTTP content by default.
+
+## 4.7.1-ohos.1
+
+* Adds document-start JavaScript injection with origin and main-frame controls.
+* Adds cropped and resized PNG snapshots of the current ArkWeb viewport.
+* Adds Dart handling for ArkWeb new-window requests.
+
 ## NEXT
 
 * Updates minimum supported SDK version to Flutter 3.7/Dart 2.19.

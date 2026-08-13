@@ -50,6 +50,7 @@ import { WebChromeClientFlutterApiImpl } from './WebChromeClientFlutterApiImpl';
 import { WebSettingsCreator, WebSettingsHostApiImpl } from './WebSettingsHostApiImpl';
 import { WebViewFeatureHostApiImpl } from './WebViewFeatureHostApiImpl';
 import { WebStorageHostApiImpl } from './WebStorageHostApiImpl';
+import { OhosWebViewExtensionsChannel } from './OhosWebViewExtensionsChannel';
 
 const TAG:string = "WebViewFlutterPlugin";
 export class WebViewFlutterPlugin implements FlutterPlugin {
@@ -58,6 +59,7 @@ export class WebViewFlutterPlugin implements FlutterPlugin {
   }
 
   private instanceManager: InstanceManager|null = null;
+  private extensionsChannel: OhosWebViewExtensionsChannel | null = null;
 
   setUp(
     binaryMessenger: BinaryMessenger, viewRegistry: PlatformViewRegistry, context: Context,
@@ -85,9 +87,17 @@ export class WebViewFlutterPlugin implements FlutterPlugin {
       "plugins.flutter.io/webview", new FlutterWebViewFactory(this.instanceManager)
     );
 
+    this.extensionsChannel = new OhosWebViewExtensionsChannel(
+      binaryMessenger,
+      this.instanceManager
+    );
+
     let webViewHostApi: WebViewHostApi =
       new WebViewHostApiImpl(
-        this.instanceManager, new WebViewProxy(), binaryMessenger, context);
+        this.instanceManager,
+        new WebViewProxy(this.extensionsChannel),
+        binaryMessenger,
+        context);
     let javaScriptChannelHostApi: JavaScriptChannelHostApi =
       new JavaScriptChannelHostApiImpl(
         this.instanceManager,
@@ -174,6 +184,10 @@ export class WebViewFlutterPlugin implements FlutterPlugin {
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding) {
+    if (this.extensionsChannel != null) {
+      this.extensionsChannel.dispose();
+      this.extensionsChannel = null;
+    }
     if (this.instanceManager != null) {
       this.instanceManager.stopFinalizationListener();
       this.instanceManager = null;

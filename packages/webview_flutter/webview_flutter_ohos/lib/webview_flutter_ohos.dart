@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 export 'src/ohos_webview_controller.dart';
+export 'src/ohos_webview_extensions.dart';
 export 'src/ohos_webview_cookie_manager.dart';
 export 'src/ohos_webview_platform.dart';
 export 'src/ohos_ssl_auth_error.dart';

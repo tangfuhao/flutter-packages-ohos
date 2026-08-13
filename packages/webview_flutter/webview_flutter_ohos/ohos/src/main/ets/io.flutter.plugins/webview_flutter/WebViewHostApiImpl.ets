@@ -25,6 +25,11 @@ import Log from '@ohos/flutter_ohos/src/main/ets/util/Log';
 import { WebViewFlutterApiImpl } from './WebViewFlutterApiImpl.ets'
 import window from '@ohos.window'
 import display from '@ohos.display'
+import image from '@ohos.multimedia.image'
+import {
+  OhosWebViewExtensionsChannel,
+  OhosWebViewExtensionsTarget
+} from './OhosWebViewExtensionsChannel'
 
 const TAG: string = "WebViewHostApiImpl";
 
@@ -293,7 +298,7 @@ export class WebViewHostApiImpl extends WebViewHostApi {
   }
 }
 
-export class WebViewPlatformView extends PlatformView {
+export class WebViewPlatformView extends PlatformView implements OhosWebViewExtensionsTarget {
 
   private WebCookieManager: web_webview.WebCookieManager = new web_webview.WebCookieManager();
 
@@ -329,6 +334,14 @@ export class WebViewPlatformView extends PlatformView {
 
   private webViewFlutterApi: WebViewFlutterApiImpl;
 
+  private extensionsChannel: OhosWebViewExtensionsChannel;
+
+  private documentStartJavaScripts: Array<ScriptItem> = new Array<ScriptItem>();
+
+  private viewportWidthPixels: number = 0;
+
+  private viewportHeightPixels: number = 0;
+
   private javaScriptChannels: Map<string, JavaScriptChannel> = new Map();
 
   private visibleAreaEventEnable: boolean = true;
@@ -341,9 +354,14 @@ export class WebViewPlatformView extends PlatformView {
 
   private visibleAreaEventActiveThreshold: number = 0.1;
 
-  constructor(binaryMessenger: BinaryMessenger, instanceManager: InstanceManager) {
+  constructor(
+    binaryMessenger: BinaryMessenger,
+    instanceManager: InstanceManager,
+    extensionsChannel: OhosWebViewExtensionsChannel
+  ) {
     super();
     this.webViewFlutterApi = new WebViewFlutterApiImpl(binaryMessenger, instanceManager);
+    this.extensionsChannel = extensionsChannel;
   }
 
   onDownloadStart = (event: ESObject) => {
@@ -453,9 +471,22 @@ export class WebViewPlatformView extends PlatformView {
   }
 
   onWindowNew = (event: ESObject) => {
-    if (this.webChromeClient) {
-      this.webChromeClient.onCreateWindow(this, event.isAlert, event.isUserTrigger, event.handler)
-    }
+    const instanceId: number = this.webViewFlutterApi.getIdentifier(this);
+    const targetUrl: string = event.targetUrl == null ? '' : String(event.targetUrl);
+    this.extensionsChannel.onCreateWindow(
+      instanceId,
+      targetUrl,
+      event.isUserTrigger === true,
+      event.isAlert === true,
+      (navigate: boolean) => {
+        // ArkWeb requires every new-window request to be completed. Passing a
+        // null controller explicitly rejects creation and unblocks rendering.
+        event.handler.setWebController(null);
+        if (navigate && targetUrl.length > 0) {
+          this.controller.loadUrl(targetUrl);
+        }
+      }
+    );
   }
 
   onWindowExit = () => {
@@ -565,6 +596,99 @@ export class WebViewPlatformView extends PlatformView {
 
   getController(): web_webview.WebviewController {
     return this.controller;
+  }
+
+  setViewportSize(widthPixels: number, heightPixels: number): void {
+    this.viewportWidthPixels = Math.max(0, Math.round(widthPixels));
+    this.viewportHeightPixels = Math.max(0, Math.round(heightPixels));
+  }
+
+  setDocumentStartJavaScripts(
+    sources: Array<string>,
+    allowedOriginRules: Array<Array<string>>,
+    mainFrameOnly: Array<boolean>
+  ): void {
+    if (this.controllerAttached) {
+      throw new Error(
+        'Document-start scripts must be configured before the Web component is attached.'
+      );
+    }
+    if (sources.length !== allowedOriginRules.length ||
+      sources.length !== mainFrameOnly.length) {
+      throw new Error('Document-start script argument lengths do not match.');
+    }
+
+    const scripts: Array<ScriptItem> = new Array<ScriptItem>();
+    for (let index: number = 0; index < sources.length; index++) {
+      const source: string = mainFrameOnly[index]
+        ? `if (globalThis === globalThis.top) {\n${sources[index]}\n}`
+        : sources[index];
+      const rules: Array<string> = allowedOriginRules[index];
+      if (source.length === 0 || rules == null || rules.length === 0) {
+        throw new Error('Document-start scripts require source and origin rules.');
+      }
+      scripts.push({ script: source, scriptRules: rules });
+    }
+    this.documentStartJavaScripts = scripts;
+  }
+
+  getDocumentStartJavaScripts(): Array<ScriptItem> {
+    return this.documentStartJavaScripts;
+  }
+
+  async takeSnapshot(
+    rectX: number | null,
+    rectY: number | null,
+    rectWidth: number | null,
+    rectHeight: number | null,
+    targetWidth: number | null
+  ): Promise<Uint8Array> {
+    await this.waitControllerAttached();
+    if (this.viewportWidthPixels <= 0 || this.viewportHeightPixels <= 0) {
+      throw new Error('The WebView has no laid out viewport to snapshot.');
+    }
+
+    const density: number = display.getDefaultDisplaySync().densityPixels;
+    const hasRect: boolean = rectX != null && rectY != null &&
+      rectWidth != null && rectHeight != null;
+    const x: number = hasRect ? Math.max(0, Math.round(rectX! * density)) : 0;
+    const y: number = hasRect ? Math.max(0, Math.round(rectY! * density)) : 0;
+    const availableWidth: number = Math.max(0, this.viewportWidthPixels - x);
+    const availableHeight: number = Math.max(0, this.viewportHeightPixels - y);
+    const width: number = hasRect
+      ? Math.min(availableWidth, Math.round(rectWidth! * density))
+      : this.viewportWidthPixels;
+    const height: number = hasRect
+      ? Math.min(availableHeight, Math.round(rectHeight! * density))
+      : this.viewportHeightPixels;
+    if (width <= 0 || height <= 0) {
+      throw new Error('Snapshot rectangle is outside the WebView viewport.');
+    }
+
+    const region: image.Region = {
+      x: x,
+      y: y,
+      size: { width: width, height: height }
+    };
+    const pixelMap: image.PixelMap = await image.createPixelMapFromSurface(
+      this.controller.getSurfaceId(),
+      region
+    );
+    const packer: image.ImagePacker = image.createImagePacker();
+    try {
+      if (targetWidth != null && targetWidth > 0 && targetWidth !== width) {
+        const scale: number = targetWidth / width;
+        await pixelMap.scale(scale, scale);
+      }
+      const png: ArrayBuffer = await packer.packing(
+        pixelMap,
+        { format: 'image/png', quality: 100 }
+      );
+      return new Uint8Array(png);
+    } finally {
+      await pixelMap.release();
+      await packer.release();
+    }
   }
 
   setCustomUserAgent(userAgentString: string) {
@@ -683,8 +807,14 @@ export class WebViewPlatformView extends PlatformView {
 }
 
 export class WebViewProxy {
+  private extensionsChannel: OhosWebViewExtensionsChannel;
+
+  constructor(extensionsChannel: OhosWebViewExtensionsChannel) {
+    this.extensionsChannel = extensionsChannel;
+  }
+
   createWebView(binaryMessenger:BinaryMessenger, instanceManager:InstanceManager): WebViewPlatformView {
-    return new WebViewPlatformView(binaryMessenger, instanceManager);
+    return new WebViewPlatformView(binaryMessenger, instanceManager, this.extensionsChannel);
   }
 
   setWebContentsDebuggingEnabled(enabled: boolean): void {
@@ -697,8 +827,12 @@ class WebSettingsImpl implements WebSettings {
   private defaultUserAgent: string = '';
   params: DVModelParameters = new DVModelParameters;
   domStorageAccess: boolean = false;
-  allowWindowOpenMethod : boolean = false;
-  multiWindowAccess : boolean = false;
+  // Match OhosWebViewController's defaults synchronously so ArkUI observes
+  // both flags when the Web component is first constructed. Native popup
+  // creation is still rejected by onWindowNew; Dart decides whether to load
+  // the target URL in the current WebView.
+  allowWindowOpenMethod : boolean = true;
+  multiWindowAccess : boolean = true;
   backgroundColor : string = "";
   javaScriptAccess : boolean = false;
   mediaPlayGestureAccess : boolean = false;
@@ -710,7 +844,7 @@ class WebSettingsImpl implements WebSettings {
   textZoomRatioCallback?: (ratio: number) => void;
   isAllowFullScreenRotate: boolean = false;
   paymentRequestEnabled: boolean = false;
-  mixedMode: number = 0; // Default: MixedMode.All (allow all mixed content)
+  mixedMode: number = 2; // Default: MixedMode.None (block mixed content)
   overScrollMode: number = 0; // Default: OverScrollMode.NEVER
 
   constructor(webView: WebViewPlatformView) {

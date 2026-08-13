@@ -5,7 +5,6 @@
 import web_webview from '@ohos.web.webview'
 import PlatformView from '@ohos/flutter_ohos/src/main/ets/plugin/platform/PlatformView';
 import { WebViewPlatformView } from './WebViewHostApiImpl';
-import { Any } from '@ohos/flutter_ohos';
 import { commonEventManager } from '@kit.BasicServicesKit';
 @Observed
 export declare class Params {
@@ -69,7 +68,7 @@ export struct OhosWebView {
       case 2:
         return MixedMode.None;
       default:
-        return MixedMode.All;
+        return MixedMode.None;
     }
   }
 
@@ -94,6 +93,7 @@ export struct OhosWebView {
             controller: this.controller
           })
           .keyboardAvoidMode(WebKeyboardAvoidMode.RESIZE_VISUAL)
+          .javaScriptOnDocumentStart(this.webView.getDocumentStartJavaScripts())
           .backgroundColor(this.webView.getWebSettings().getBackgroundColor())
           .onDownloadStart(this.webView.onDownloadStart)
           .onPageBegin(this.webView.onPageBegin)
@@ -110,7 +110,7 @@ export struct OhosWebView {
           .onWindowExit(this.webView.onWindowExit)
           .domStorageAccess(this.webView.getWebSettings().getDomStorageEnabled())
           .allowWindowOpenMethod(this.webView.getWebSettings().getJavaScriptCanOpenWindowsAutomatically())
-          .multiWindowAccess(false)
+          .multiWindowAccess(this.webView.getWebSettings().getSupportMultipleWindows())
           .javaScriptAccess(this.webView.getWebSettings().getJavaScriptEnabled())
           .mediaPlayGestureAccess(this.webView.getWebSettings().getMediaPlaybackRequiresUserGesture())
           .zoomAccess(this.webView.getWebSettings().getSupportZoom())
@@ -120,16 +120,16 @@ export struct OhosWebView {
           .textZoomRatio(this.textZoomRatio)
           .onScroll(this.webView.onScroll)
           .onControllerAttached(this.webView.onControllerAttached)
-          .onWindowNew((event: Any) => {
-            let newWebViewController: web_webview.WebviewController = new web_webview.WebviewController();
-            let dialogController: CustomDialogController = new CustomDialogController({
-              builder: NewWebView({ webViewController: newWebViewController })
-            })
-            dialogController.open();
-            event.handler.setWebController(newWebViewController);
+          .onAreaChange((oldValue: Area, newValue: Area) => {
+            const widthVp: number = Number.parseFloat(String(newValue.width));
+            const heightVp: number = Number.parseFloat(String(newValue.height));
+            this.webView.setViewportSize(vp2px(widthVp), vp2px(heightVp));
           })
+          .onWindowNew(this.webView.onWindowNew)
           .onSslErrorEventReceive((event) => {
-            event.handler.handleConfirm();
+            // Never continue through an invalid certificate. Applications can
+            // render their own error UI from the navigation error callbacks.
+            event.handler.handleCancel();
           })
           .onHttpAuthRequest(this.webView.onHttpAuthRequest)
           .onAlert(this.webView.onJsAlert)
@@ -152,23 +152,4 @@ export function WebBuilder(params: Params) {
     webView: params.platformView as WebViewPlatformView,
     controller: (params.platformView as WebViewPlatformView).getController()
   }).backgroundColor(Color.Transparent)
-}
-
-@CustomDialog
-struct NewWebView {
-  controller?: CustomDialogController
-  webViewController: web_webview.WebviewController = new web_webview.WebviewController();
-
-  build() {
-    Web({ src: "", controller: this.webViewController })
-      .javaScriptAccess(true)
-      .multiWindowAccess(false)
-      .onWindowExit(
-        () => {
-          if (this.controller) {
-            this.controller.close();
-          }
-        }
-      )
-  }
 }
