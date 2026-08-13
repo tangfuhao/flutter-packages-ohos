@@ -827,8 +827,12 @@ class WebSettingsImpl implements WebSettings {
   private defaultUserAgent: string = '';
   params: DVModelParameters = new DVModelParameters;
   domStorageAccess: boolean = false;
-  allowWindowOpenMethod : boolean = false;
-  multiWindowAccess : boolean = false;
+  // Match OhosWebViewController's defaults synchronously so ArkUI observes
+  // both flags when the Web component is first constructed. Native popup
+  // creation is still rejected by onWindowNew; Dart decides whether to load
+  // the target URL in the current WebView.
+  allowWindowOpenMethod : boolean = true;
+  multiWindowAccess : boolean = true;
   backgroundColor : string = "";
   javaScriptAccess : boolean = false;
   mediaPlayGestureAccess : boolean = false;
@@ -840,7 +844,7 @@ class WebSettingsImpl implements WebSettings {
   textZoomRatioCallback?: (ratio: number) => void;
   isAllowFullScreenRotate: boolean = false;
   paymentRequestEnabled: boolean = false;
-  mixedMode: number = 0; // Default: MixedMode.All (allow all mixed content)
+  mixedMode: number = 2; // Default: MixedMode.None (block mixed content)
   overScrollMode: number = 0; // Default: OverScrollMode.NEVER
 
   constructor(webView: WebViewPlatformView) {

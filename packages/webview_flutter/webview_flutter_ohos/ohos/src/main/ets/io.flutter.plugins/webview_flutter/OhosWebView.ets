@@ -68,7 +68,7 @@ export struct OhosWebView {
       case 2:
         return MixedMode.None;
       default:
-        return MixedMode.All;
+        return MixedMode.None;
     }
   }
 
@@ -127,7 +127,9 @@ export struct OhosWebView {
           })
           .onWindowNew(this.webView.onWindowNew)
           .onSslErrorEventReceive((event) => {
-            event.handler.handleConfirm();
+            // Never continue through an invalid certificate. Applications can
+            // render their own error UI from the navigation error callbacks.
+            event.handler.handleCancel();
           })
           .onHttpAuthRequest(this.webView.onHttpAuthRequest)
           .onAlert(this.webView.onJsAlert)
